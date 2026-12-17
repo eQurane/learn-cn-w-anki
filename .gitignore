@@ -1,0 +1,9 @@
+.venv/
+settings.yaml
+private/
+__pycache__/
+Unihan.zip
+CJKRadicals.txt
+dictionary.txt
+graphics.txt
+ids.txt

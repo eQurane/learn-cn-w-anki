@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Карта иероглифов</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<aside>
+  <div class="brand">
+    <span class="logo" lang="zh">字</span><b>Ханьцзы</b>
+    <button class="circle" id="collapse" data-icon="panel" aria-label="Свернуть меню"></button>
+  </div>
+  <nav aria-label="Разделы">
+    <a href="#map" data-icon="map" aria-current="page" title="Карта"><span>Карта</span></a>
+    <a href="#stats" data-icon="chart" title="Статистика"><span>Статистика</span></a>
+    <a href="#anki" data-icon="cloud" title="AnkiWeb" class="live"><span>AnkiWeb</span></a>
+    <a href="#about" data-icon="info" title="О разборе"><span>О разборе</span></a>
+  </nav>
+  <div id="connection" role="status"><i></i><span>Подключение…</span></div>
+</aside>
+
+<main>
+  <header>
+    <h1>Карта иероглифов</h1>
+    <span id="date"></span>
+    <button class="circle" id="theme" aria-label="Сменить тему"></button>
+    <button class="circle primary live" id="refresh" data-icon="refresh" aria-label="Обновить из AnkiWeb" disabled></button>
+  </header>
+  <div id="notice" role="status" hidden><span></span><a href="#anki">AnkiWeb</a></div>
+  <section id="welcome" class="surface">
+    <span class="logo" lang="zh">字</span>
+    <h2>Загружаем карту…</h2>
+    <a class="button primary" href="#anki" hidden>Открыть AnkiWeb</a>
+  </section>
+  <section id="map" hidden>
+    <div class="overview">
+      <article class="surface progress">
+        <div>
+          <h2 data-icon="layers">Открыто частей</h2>
+          <div class="value" id="opened"></div>
+        </div>
+        <div class="ring">
+          <svg viewBox="0 0 112 112" aria-hidden="true">
+            <circle cx="56" cy="56" r="50"></circle>
+            <circle id="arc" cx="56" cy="56" r="50" pathLength="100" stroke-dasharray="0 100"></circle>
+          </svg>
+          <b id="percent"></b>
+        </div>
+        <div class="segments" role="group" aria-label="Уровень разбора">
+          <button aria-pressed="true" id="all">Все уровни</button>
+          <button aria-pressed="false" id="direct">Первый уровень</button>
+        </div>
+      </article>
+      <article class="surface coverage">
+        <h2 data-icon="book">Прогресс коллекции</h2>
+        <div>
+          <label for="signs">Встречено знаков <span id="signs-count"></span></label>
+          <progress id="signs"></progress>
+        </div>
+        <div>
+          <label for="cards">Начато карточек <span id="cards-count"></span></label>
+          <progress id="cards"></progress>
+        </div>
+      </article>
+    </div>
+    <div class="tools">
+      <h2>Каталог частей <span id="count" aria-live="polite"></span></h2>
+      <label class="search" data-icon="search">
+        <input type="search" id="search" placeholder="Знак, слово или значение" aria-label="Поиск по знаку, слову, пиньиню или значению">
+      </label>
+      <label class="sort" data-icon="sort">
+        <select id="order" aria-label="Сортировка">
+          <option>По частоте</option>
+          <option>По новизне</option>
+          <option>По ответам «Снова»</option>
+        </select>
+        <span data-icon="down"></span>
+      </label>
+    </div>
+    <div id="grid"></div>
+    <p id="empty" hidden></p>
+  </section>
+
+  <section id="stats" hidden>
+    <div class="overview">
+      <article class="surface"><h2 data-icon="chart">Всего ответов</h2><div class="value" id="answers"></div></article>
+      <article class="surface"><h2 data-icon="repeat">Ответы «Снова»</h2><div class="value" id="again"></div></article>
+    </div>
+    <h2>Ответы по дням</h2>
+    <article class="surface">
+      <div id="graph"></div>
+      <small>Последние 14 дней, в которые вы повторяли карточки. Даты указаны по местному времени.</small>
+    </article>
+    <h2>Разбор коллекции</h2>
+    <dl class="surface" id="fields"></dl>
+  </section>
+
+  <section id="anki" class="compact" hidden>
+    <article class="surface">
+      <h2 data-icon="cloud">Коллекция AnkiWeb</h2>
+      <p id="copy"></p>
+      <p>Сначала синхронизируйте Anki на устройстве, где учитесь. Загрузка обновит локальную копию без медиа. Изменения в AnkiWeb не отправляются.</p>
+      <button class="button primary" id="sync" data-icon="refresh">Обновить из AnkiWeb</button>
+      <button class="button" id="local" data-icon="folder">Перечитать локальную копию</button>
+    </article>
+    <h2>Войти вручную</h2>
+    <form class="surface" id="login" method="post">
+      <label>Почта AnkiWeb<input required name="email" type="email" autocomplete="username"></label>
+      <label>Пароль<input required name="password" type="password" autocomplete="current-password"></label>
+      <small>Ядро сохраняет сеанс до остановки. Для автоматического входа при запуске заполните settings.yaml.</small>
+      <button class="button primary" type="submit" data-icon="download">Войти и загрузить</button>
+    </form>
+  </section>
+
+  <section id="about" class="compact surface" hidden>
+    <h2 data-icon="layers">Как читать карту</h2>
+    <p>После первого ответа на карточку открываются найденные части её иероглифов. Дробь на плитке показывает, сколько знаков с этой частью вы уже встретили и сколько их во всей коллекции.</p>
+    <p>«Первый уровень» показывает ближайшие составные части знака. «Все уровни» включает и вложенные части. Варианты начертания считаются отдельно. Неразложимый знак учитывается сам по себе.</p>
+    <p>Нажмите на плитку, чтобы увидеть порядок черт, знакомые слова, даты повторений и ответы. Выберите знакомый знак, чтобы посмотреть его начертание целиком. Стрелки под знаком переключают черты по одной.</p>
+    <p>Одна карточка может относиться к нескольким частям. Даты зависят от доступной истории Anki.</p>
+    <h2 data-icon="book">Словари</h2>
+    <p>Разборы взяты из <a href="https://github.com/cjkvi/cjkvi-ids" rel="noreferrer" target="_blank">CJKVI / CHISE</a>, дополнительные разборы, чтения и начертания из <a href="https://github.com/skishore/makemeahanzi" rel="noreferrer" target="_blank">Make Me a Hanzi</a>. Для некоторых редких частей доступен только печатный знак.</p>
+  </section>
+</main>
+<dialog aria-labelledby="detail-title">
+  <div class="dialog-head">
+    <h2 id="detail-title">Начертание</h2>
+    <button class="circle" data-icon="close" aria-label="Закрыть" autofocus></button>
+  </div>
+  <div id="writing">
+    <div class="glyph" id="paper" lang="zh"></div>
+    <div id="playback" hidden>
+      <button class="circle" id="prev" data-icon="prev" aria-label="Предыдущая черта" title="Предыдущая черта"></button>
+      <button class="circle primary" id="play" aria-label="Воспроизвести"></button>
+      <button class="circle" id="next" data-icon="next" aria-label="Следующая черта" title="Следующая черта"></button>
+      <span id="step"></span>
+    </div>
+    <small id="no-strokes" hidden>Для этой части нет схемы начертания.</small>
+    <button class="button" id="back-part" data-icon="prev" hidden><span></span></button>
+  </div>
+  <div id="details"></div>
+</dialog>
+<template id="tile">
+  <button class="tile">
+    <span class="meta"><span></span><span></span></span>
+    <span class="glyph" lang="zh"></span>
+    <b></b>
+    <span class="examples" lang="zh"></span>
+  </button>
+</template>
+<script src="/app.js"></script>
+</body>
+</html>
