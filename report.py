@@ -29,6 +29,12 @@ def dictionary():
             parts[c] = item["decomposition"]
     return parts, readings
 
+def children(ch):
+    """Keep dictionary order and repeated components, e.g. 林 → 木 木."""
+    parts, _ = dictionary()
+    return [x for x in glyph.findall(parts.get(ch, ""))
+            if x != ch and not "㇀" <= x <= "㇯"]
+
 @lru_cache
 def decompose(ch, nested=True):
     parts, _ = dictionary()
@@ -37,8 +43,8 @@ def decompose(ch, nested=True):
         expr = parts.get(c,"")
         if not expr or "?" in expr or "？" in expr or "&" in expr:
             missing.add(c)
-        for x in glyph.findall(expr):
-            if x in found or x == ch or x == c or "㇀" <= x <= "㇯": continue
+        for x in children(c):
+            if x in found or x == ch: continue
             found.add(x)
             if nested:
                 walk(x)
@@ -172,6 +178,13 @@ def build(path):
     direct = summarize(rows,fields,False)
     data["direct"] = dict(items=direct["items"],total=direct["total"])
     data["graphics"] = stroke_data(data["items"] + direct["items"])
+    _, readings = dictionary()
+    nodes = {item["x"] for item in data["items"]}
+    nodes.update("".join(data["vocab"]))
+    data["components"] = {
+        ch: dict(children=children(ch), py=readings.get(ch, ""), meaning=meanings.get(ch, ""))
+        for ch in sorted(nodes)
+    }
     db = sqlite3.connect(path.as_uri()+"?mode=ro",uri=True)
     try:
         data["stats"] = analyze(db, dict(zip(card_ids, rows)), data, decompose)

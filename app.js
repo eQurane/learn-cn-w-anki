@@ -101,13 +101,14 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && tablet.matches) sidebar(false);
 });
 
-const titles = {map: 'Карта иероглифов', learned: 'Изученные карточки', stats: 'Статистика', anki: 'AnkiWeb', about: 'О разборе'};
+const titles = {map: 'Коллекция', stats: 'Статистика', anki: 'AnkiWeb', about: 'О разборе'};
+let partFilter = null, savedQuery = '';
 let page = 'map', data, version = '', direct = false;
 const positions = {};
 const dialog = one('dialog');
 history.scrollRestoration = 'manual';
 function displayPage() {
-  const needsData = !data && ['map', 'learned', 'stats'].includes(page);
+  const needsData = !data && ['map', 'stats'].includes(page);
   $('welcome').hidden = !needsData;
   for (const id of Object.keys(titles)) $(id).hidden = needsData || id !== page;
   one('h1').textContent = titles[page];
@@ -120,12 +121,24 @@ function displayPage() {
 }
 function navigate() {
   positions[page] = scrollY;
-  const target = location.hash.slice(1);
+  const cards = location.hash === '#learned';
+  const target = cards ? 'map' : location.hash.slice(1);
+  if (target === 'map' || !target) {
+    $('parts').hidden = cards;
+    $('learned').hidden = !cards;
+    one('.sort').hidden = cards;
+    $('parts-view').setAttribute('aria-pressed', !cards);
+    $('cards-view').setAttribute('aria-pressed', cards);
+    if (!cards && partFilter) resetPart();
+    else if (data) show();
+  }
   page = Object.hasOwn(titles, target) && !(snapshot && target === 'anki') ? target : 'map';
   dialog.close();
   displayPage();
   scrollTo(0, positions[page] || 0);
 }
+$('parts-view').onclick = () => location.hash = 'map';
+$('cards-view').onclick = () => location.hash = 'learned';
 window.onhashchange = navigate;
 navigate();
 
@@ -149,6 +162,9 @@ function rows(list, entries) {
     list.append(row);
   }
 }
+function shift(date, n) {
+  return new Date(Date.parse(date) + n * 86400000).toISOString().slice(0, 10);
+}
 function renderStats() {
   if (data.stats) renderDashboard();
   $('answers').textContent = number(data.answers);
@@ -159,9 +175,13 @@ function renderStats() {
     ['Карточки без иероглифов', number(data.skipped)],
     ['Элементы с неполным разбором', number(data.missing)]
   ]);
-  const daily = Object.entries(data.daily || {}).reverse();
+  const today = data.stats?.today || new Date().toLocaleDateString('sv-SE');
+  const daily = Array.from({length: 14}, (_, i) => {
+    const date = shift(today, i - 13);
+    return [date, data.stats?.days[date]?.answers ?? data.daily?.[date] ?? 0];
+  });
   const graph = $('graph');
-  graph.textContent = daily.length ? '' : 'В журнале пока нет ответов.';
+  graph.replaceChildren();
   const max = Math.max(1, ...daily.map(([, n]) => n));
   for (const [date, n] of daily) {
     const row = node('div', '');
@@ -182,7 +202,6 @@ function draw() {
   bar('signs', data.known, data.chars);
   bar('cards', data.studied, data.cards - data.skipped);
   renderStats();
-  showCards();
   $('direct').disabled = !data.direct;
   changeMode(direct);
   displayPage();
@@ -220,39 +239,75 @@ function matchingCards(query) {
   const matches = searchMatcher(query);
   return data.studiedCards.filter(c => matches(c.word, c.Pinyin, c.Meaning));
 }
-function showCards() {
-  const q = $('card-search').value.trim();
-  const cards = matchingCards(q);
+function showCards(cards, q) {
+  if (partFilter) {
+    const part = (direct ? data.direct : data).items.find(item => item.x === partFilter);
+    const words = new Set(part?.words);
+    cards = cards.filter(card => words.has(card.word));
+  }
+  $('learned-count').textContent = number(cards.length);
+  if ($('learned').hidden) return;
   const list = document.createDocumentFragment();
   for (const card of cards) {
-    const row = node('article', '');
+    const row = node('button', '');
     row.className = 'surface';
-    const word = node('div', card.word);
+    row.onclick = () => openCard(card);
+    const word = node('span', card.word);
     word.lang = 'zh';
     row.append(word);
     if (card.Pinyin) {
-      const reading = node('div', card.Pinyin);
+      const reading = node('span', card.Pinyin);
       reading.className = 'reading';
       row.append(reading);
     }
-    if (card.Meaning) row.append(node('div', card.Meaning));
+    if (card.Meaning) row.append(node('span', card.Meaning));
     list.append(row);
   }
   $('card-list').replaceChildren(list);
-  $('learned-count').textContent = number(cards.length);
   $('card-empty').hidden = !!cards.length;
-  $('card-empty').textContent = q ? 'Совпадений нет. Попробуйте другой запрос.' : 'Пока нет изученных карточек с иероглифами.';
+  $('card-empty').textContent = q ? 'Совпадений нет. Попробуйте другой запрос.' :
+    partFilter ? 'На этом уровне разбора нет карточек с выбранной частью.' : 'Пока нет изученных карточек с иероглифами.';
 }
-$('card-search').oninput = showCards;
+function resetPart() {
+  partFilter = null;
+  $('clear-part').hidden = true;
+  $('search').value = savedQuery;
+  show();
+}
+$('clear-part').onclick = () => {
+  resetPart();
+  $('search').focus();
+};
+
+function relatedCards(part) {
+  dialog.close();
+  if (!partFilter) savedQuery = $('search').value;
+  partFilter = part.x;
+  $('search').value = '';
+  $('clear-part').hidden = false;
+  $('clear-part').textContent = 'Часть ' + part.x + '  ×';
+  label($('clear-part'), 'Снять фильтр по части ' + part.x);
+  if ($('learned').hidden) location.hash = 'learned';
+  else show();
+  requestAnimationFrame(() => {
+    one('.tools').scrollIntoView();
+    $('clear-part').focus({preventScroll: true});
+  });
+}
 
 function show() {
   const q = $('search').value.trim();
   const matches = searchMatcher(q);
-  const words = new Set(q ? matchingCards(q).map(c => c.word) : []);
+  const cards = matchingCards(q);
+  showCards(cards, q);
+  const words = new Set(q ? cards.map(c => c.word) : []);
   const key = [a => lengthOf(a.seen), a => a.first, a => a.again][$('order').selectedIndex];
   const items = (direct ? data.direct : data).items.filter(a =>
     matches(a.x, a.py, a.meaning) || a.words.some(w => words.has(w))
-  ).sort((a, b) => key(b) - key(a) || a.x.localeCompare(b.x, 'zh'));
+  );
+  $('count').textContent = number(items.length);
+  if ($('parts').hidden) return;
+  items.sort((a, b) => key(b) - key(a) || a.x.localeCompare(b.x, 'zh'));
   const grid = document.createDocumentFragment();
   for (const a of items) {
     const tile = $('tile').content.firstElementChild.cloneNode(true);
@@ -266,7 +321,6 @@ function show() {
     grid.append(tile);
   }
   $('grid').replaceChildren(grid);
-  $('count').textContent = items.length;
   $('empty').hidden = !!items.length;
   $('empty').textContent = q ? 'Совпадений нет. Попробуйте другой запрос.' : 'Пока нет изученных карточек с иероглифами.';
 }
@@ -374,7 +428,149 @@ function writing(character) {
   stopWriting = drawing ? strokePlayer(character, drawing) : null;
 }
 
+function openCard(card) {
+  dialog.classList.add('card-view');
+  $('details').hidden = $('back-part').hidden = $('writing').hidden = true;
+  $('card-tree').hidden = $('selected-part').hidden = $('hide-writing').hidden = false;
+  const view = $('map-window'), tree = $('branches');
+  const links = svgNode('svg', {'aria-hidden': 'true'});
+  const toggles = [];
+  let active, zoom = 1, autoFit = true, overview = false;
+  const title = [card.word, card.Pinyin, card.Meaning].filter(Boolean).join(' · ');
+  function hideWriting() {
+    stopWriting?.();
+    $('writing').hidden = true;
+    active?.setAttribute('aria-pressed', 'false');
+    $('detail-title').textContent = title;
+  }
+  $('hide-writing').onclick = hideWriting;
+  hideWriting();
+
+  function branch(ch, ancestors) {
+    const depth = ancestors.length;
+    const info = depth ? data.components?.[ch] : null;
+    const caption = (depth ? [info?.py, info?.meaning] : [card.Pinyin, card.Meaning]).filter(Boolean).join(' · ');
+    const row = node('div', '');
+    row.className = 'branch level-' + Math.min(depth, 4);
+    const box = node(depth ? 'button' : 'div', '');
+    box.className = 'mind-node';
+    const glyph = node('span', ch);
+    glyph.lang = 'zh';
+    box.append(glyph);
+    if (caption) box.append(node('span', caption));
+    if (depth) {
+      box.setAttribute('aria-pressed', 'false');
+      box.onclick = () => {
+        active?.setAttribute('aria-pressed', 'false');
+        active = box;
+        box.setAttribute('aria-pressed', 'true');
+        $('writing').hidden = false;
+        $('selected-part').textContent = caption;
+        const part = (direct ? data.direct : data).items.find(item => item.x === ch);
+        $('related').hidden = !part;
+        if (part) {
+          $('related').textContent = 'Карточки с ' + ch + ' · ' + number(part.cards);
+          $('related').onclick = () => relatedCards(part);
+        }
+        writing(ch);
+        $('detail-title').textContent = title;
+      };
+    }
+    row.append(box);
+    const next = depth ? [...ancestors, ch] : [''];
+    const children = depth ? (info?.children || []).filter(c => !next.includes(c)) : [...ch];
+    if (children.length) {
+      const toggle = node('button', '');
+      toggle.className = 'fold';
+      toggle.append(icon('next'));
+      const group = node('div', '');
+      group.className = 'twigs';
+      function expand(open) {
+        group.hidden = !open;
+        toggle.setAttribute('aria-expanded', open);
+        toggle.setAttribute('aria-label', (open ? 'Свернуть ' : 'Раскрыть ') + ch);
+      }
+      expand(depth < 2);
+      toggles.push({toggle, expand, group});
+      toggle.onclick = () => {
+        const before = toggle.getBoundingClientRect();
+        expand(group.hidden);
+        layout();
+        const after = toggle.getBoundingClientRect();
+        view.scrollBy(after.left - before.left, after.top - before.top);
+      };
+      for (const child of children) group.append(branch(child, next));
+      row.append(toggle, group);
+    }
+    return row;
+  }
+
+  function layout() {
+    const width = tree.offsetWidth, height = tree.offsetHeight;
+    links.replaceChildren();
+    for (const {toggle, group} of toggles) {
+      if (!group.offsetWidth) continue;
+      const x = toggle.offsetLeft + toggle.offsetWidth, y = toggle.offsetTop + toggle.offsetHeight / 2;
+      for (const row of group.children) {
+        const child = row.firstElementChild;
+        const end = child.offsetLeft, cy = child.offsetTop + child.offsetHeight / 2;
+        const mid = (x + end) / 2;
+        const path = svgNode('path', {d: `M${x} ${y} C${mid} ${y} ${mid} ${cy} ${end} ${cy}`});
+        path.style.stroke = getComputedStyle(toggle).backgroundColor;
+        links.append(path);
+      }
+    }
+    if (autoFit) {
+      const fit = Math.min(1.2, view.clientWidth / width, view.clientHeight / height);
+      zoom = overview ? fit : Math.max(.86, fit);
+    }
+    tree.style.transform = 'scale(' + zoom + ')';
+    tree.parentElement.style.width = Math.ceil(width * zoom) + 'px';
+    tree.parentElement.style.height = Math.ceil(height * zoom) + 'px';
+    $('fit-tree').textContent = Math.round(zoom * 100) + '%';
+    $('toggle-tree').textContent = toggles.some(t => t.group.hidden) ? 'Раскрыть всё' : 'Свернуть всё';
+  }
+  function scale(factor) {
+    const x = view.scrollLeft + view.clientWidth / 2;
+    const y = view.scrollTop + view.clientHeight / 2;
+    const centeredX = view.scrollWidth <= view.clientWidth, centeredY = view.scrollHeight <= view.clientHeight;
+    autoFit = false;
+    const previous = zoom;
+    zoom = Math.min(2.5, Math.max(.2, zoom * factor));
+    layout();
+    view.scrollTo((centeredX ? view.scrollWidth / 2 : x * zoom / previous) - view.clientWidth / 2,
+      (centeredY ? view.scrollHeight / 2 : y * zoom / previous) - view.clientHeight / 2);
+  }
+  $('grow').onclick = () => scale(1.25);
+  $('shrink').onclick = () => scale(.8);
+  $('fit-tree').onclick = () => { overview = autoFit = true; layout(); };
+  $('toggle-tree').onclick = () => {
+    const open = toggles.some(t => t.group.hidden);
+    toggles.forEach(t => t.expand(open));
+    overview = autoFit = true;
+    layout();
+  };
+  view.onpointerdown = e => {
+    if (e.pointerType !== 'mouse' || e.target.closest('button') || e.button) return;
+    view.setPointerCapture(e.pointerId);
+    view.onpointermove = event => view.scrollBy(-event.movementX, -event.movementY);
+    view.onlostpointercapture = () => view.onpointermove = null;
+  };
+  tree.replaceChildren(links, branch(card.word, []));
+  if (!data.components) tree.append(node('small', 'Для разбора на части перезапустите Start.cmd и обновите страницу.'));
+  dialog.showModal();
+  layout();
+  view.scrollTo(0, (view.scrollHeight - view.clientHeight) / 2);
+  const observer = new ResizeObserver(layout);
+  observer.observe(view);
+  dialog.addEventListener('close', () => observer.disconnect(), {once: true});
+}
+
 function detail(a) {
+  $('writing').hidden = false;
+  $('hide-writing').hidden = $('related').hidden = true;
+  dialog.classList.remove('card-view');
+  $('card-tree').hidden = $('selected-part').hidden = true;
   const details = $('details');
   details.hidden = false;
   $('back-part').hidden = true;
@@ -411,7 +607,10 @@ function detail(a) {
     }
     signs.append(sign);
   }
-  details.replaceChildren(node('h2', [a.py, a.meaning].filter(Boolean).join(' · ')), stats,
+  const related = node('button', 'Карточки с ' + a.x + ' · ' + number(a.cards));
+  related.className = 'button primary';
+  related.onclick = () => relatedCards(a);
+  details.replaceChildren(node('h2', [a.py, a.meaning].filter(Boolean).join(' · ')), related, stats,
     node('small', 'Ответы относятся ко всей карточке. Ошибка могла быть связана с любой её частью.'),
     node('h3', 'Знакомые знаки'), signs, node('h3', 'Слова'));
   for (const w of a.words) {
@@ -545,7 +744,6 @@ function renderDashboard() {
     const m = Math.round(ms / 60000);
     return (m >= 60 ? Math.floor(m / 60) + ' ч ' : '') + m % 60 + ' мин';
   };
-  const shift = (date, n) => new Date(Date.parse(date) + n * 86400000).toISOString().slice(0, 10);
   const recent = (key, n, offset = 0) => sum(Array.from({length:n}, (_, i) =>
     s.days[shift(s.today, -i - offset)]?.[key] || 0));
   const caption = text => board.append(node('p', text));
@@ -604,14 +802,6 @@ function renderDashboard() {
     box.append(plot, node('small', note));
     if (!series.length) plot.replaceWith(node('p', 'Пока нет данных.'));
   }
-  function growth(key, title) {
-    let total = 0;
-    const series = s.months.map(([month, counts]) => {
-      total += counts[key] || 0;
-      return [month.slice(5) + '.' + month.slice(2,4), total];
-    });
-    chart(title, series.slice(-12), 'Накопительный итог по месяцам с занятиями. Учитываются только известные даты первого ответа.');
-  }
   if (tab === 0) {
     const week = recent('new', 7), previous = recent('new', 7, 7);
     metrics([
@@ -669,7 +859,7 @@ function renderDashboard() {
     scroll.append(months, grid);
     box.append(scroll, detail, node('small', 'Каждый столбец — неделя с понедельника. Чем насыщеннее цвет, тем больше ответов. Выберите день для подробностей.'));
     scrollCalendar();
-    growth('words', 'Рост словарного запаса');
+    drawGrowth(panel('Рост словарного запаса', true), s, {words: 'Слова'});
     caption('За 30 дней вы встретили новых знаков — ' + recent('signs', 30) +
       ', компонентов — ' + recent('parts', 30) + '. ' + (s.ms ? 'На 5 % самых затратных по времени карточек (с округлением вверх) пришлось ' + pct(s.top, s.ms) + ' времени занятий.' : ''));
   } else if (tab === 1) {
@@ -695,8 +885,7 @@ function renderDashboard() {
       ['Компонентов', number(data.items.length), '+' + recent('parts',30) + ' за 30 дней'],
       ['Слов на знак', data.known ? number(Math.round(10 * sum(words.map(w => new Set(w).size)) / data.known) / 10) : '—', 'Без повторов внутри слова']
     ]);
-    growth('signs','Встреченные иероглифы');
-    growth('parts','Открытые компоненты');
+    drawGrowth(panel('Иероглифы и компоненты', true), s, {signs: 'Иероглифы', parts: 'Компоненты'});
     const common = [...data.items].sort((a,b) => lengthOf(b.seen) - lengthOf(a.seen));
     list('Начертание и состав', [
       ['Среднее число черт', s.strokeCount ? number(Math.round(10*s.strokeSum/s.strokeCount)/10) : '—'],
@@ -727,4 +916,137 @@ function renderDashboard() {
     list('Цели по знакам', [1000,2000,3000].map(n => [number(n),n > data.chars ? 'Вне коллекции' : eta(Math.max(0,n-data.known),f.signs.pace)])
       .concat([['Все ' + number(data.chars),eta(f.signs.left,f.signs.pace)]]), 'Темп за 30 дней · ' + f.signs.pace + '. Считается первая встреча со знаком.');
   }
+}
+
+function drawGrowth(box, stats, labels) {
+  const keys = Object.keys(labels);
+  const heading = node('div', '');
+  heading.className = 'growth-head';
+  const periods = node('div', '');
+  heading.append(box.firstChild, periods);
+  const legend = node('div', '');
+  legend.className = 'growth-legend';
+  const plot = node('div', '');
+  plot.className = 'growth-plot';
+  const hint = node('small', '');
+  box.append(heading, legend, plot, hint);
+
+  function render(period) {
+    for (const button of periods.children) {
+      button.setAttribute('aria-pressed', Number(button.value) === period);
+    }
+    plot.replaceChildren();
+    legend.replaceChildren();
+    const monthly = period === 0;
+    const dates = [];
+    const counts = monthly ? Object.fromEntries(stats.months) : stats.days;
+    if (monthly) {
+      const last = stats.today.slice(0, 7);
+      let month = stats.months[0]?.[0] || last;
+      while (month <= last) {
+        dates.push(month);
+        month = shift(month + '-01', 31).slice(0, 7);
+      }
+      if (dates.length === 1) dates.unshift(shift(last + '-01', -1).slice(0, 7));
+    } else {
+      for (let i = 1 - period; i <= 0; i++) dates.push(shift(stats.today, i));
+    }
+    const end = dates.length - 1;
+    const format = (i, short = false) => {
+      const date = new Date(dates[i] + (monthly ? '-01' : '') + 'T12:00');
+      return date.toLocaleDateString('ru-RU', {
+        day: monthly ? undefined : 'numeric', month: short ? 'short' : 'long',
+        year: monthly ? (short ? '2-digit' : 'numeric') : short ? undefined : 'numeric'
+      });
+    };
+    const selected = node('b', '');
+    legend.append(selected);
+    const series = keys.map((key, index) => {
+      // Start at the lifetime total so a shorter window keeps its opening balance.
+      let total = stats.months.reduce((n, [, row]) => n + (row[key] || 0), 0);
+      const values = [];
+      for (let i = end; i >= 0; i--) {
+        const delta = counts[dates[i]]?.[key] || 0;
+        values[i] = {total, delta};
+        total -= delta;
+      }
+      const item = node('span', '');
+      const value = node('b', '');
+      const dot = node('i', '');
+      const color = index ? 'var(--ok)' : 'var(--blue)';
+      item.style.setProperty('--series', color);
+      dot.style.setProperty('--series', color);
+      item.append(labels[key], value);
+      legend.append(item);
+      return {values, value, dot, color};
+    });
+    const peak = Math.max(1, ...series.map(line => line.values[end].total));
+    const unit = 10 ** Math.floor(Math.log10(peak / 4));
+    const step = Math.max(1, Math.ceil(peak / 4 / unit) * unit);
+    const max = 4 * step;
+    for (let i = 0; i <= 4; i++) {
+      const line = node('div', '');
+      line.className = 'growth-grid';
+      line.style.bottom = 25 * i + '%';
+      line.append(node('small', number(step * i)));
+      plot.append(line);
+    }
+    const ticks = Math.min(4, end);
+    for (let i = 0; i <= ticks; i++) {
+      const index = Math.round(end * i / ticks);
+      const tick = node('small', format(index, true));
+      tick.style.left = 100 * index / end + '%';
+      tick.style.transform = 'translateX(-' + (i === 0 ? 0 : i === ticks ? 100 : 50) + '%)';
+      if (i % 2 && ticks === 4) tick.className = 'minor';
+      plot.append(tick);
+    }
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 1000 200');
+    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.setAttribute('aria-hidden', 'true');
+    plot.append(svg);
+    const cursor = node('div', '');
+    cursor.className = 'growth-cursor';
+    plot.append(cursor);
+    for (const {values, color, dot} of series) {
+      const line = document.createElementNS(svg.namespaceURI, 'polyline');
+      line.setAttribute('points', values.map(({total}, i) => [1000*i/end, 200*(1-total/max)].join(',')).join(' '));
+      line.setAttribute('vector-effect', 'non-scaling-stroke');
+      line.style.stroke = color;
+      svg.append(line);
+      cursor.append(dot);
+    }
+    const slider = node('input', '');
+    slider.type = 'range';
+    slider.min = 0;
+    slider.max = end;
+    slider.setAttribute('aria-label', 'Дата на графике');
+    plot.append(slider);
+    function select(i) {
+      slider.value = i;
+      selected.textContent = format(i);
+      cursor.style.left = 100 * i / end + '%';
+      for (const {values, value, dot} of series) {
+        const {total, delta} = values[i];
+        value.textContent = number(total) + ' (+' + number(delta) + ')';
+        dot.style.bottom = 100 * total / max + '%';
+      }
+      slider.setAttribute('aria-valuetext', legend.innerText);
+    }
+    slider.oninput = () => select(slider.valueAsNumber);
+    slider.onpointermove = e => {
+      if (e.pointerType !== 'mouse' || e.buttons) return;
+      select(Math.round(end * e.offsetX / slider.clientWidth));
+    };
+    select(end);
+    hint.textContent = 'Линии показывают общее число по датам первых ответов. В скобках — прирост за ' +
+      (monthly ? 'месяц' : 'день') + '. Выберите дату на графике или используйте стрелки.';
+  }
+  for (const [n, title] of [[7,'7 дней'],[30,'30 дней'],[90,'90 дней'],[0,'По месяцам']]) {
+    const button = node('button', title);
+    button.value = n;
+    button.onclick = () => render(n);
+    periods.append(button);
+  }
+  render(30);
 }

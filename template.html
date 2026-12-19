@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Карта иероглифов</title>
+  <title>Коллекция</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -13,8 +13,7 @@
     <button class="circle" id="collapse" data-icon="panel" aria-label="Свернуть меню"></button>
   </div>
   <nav aria-label="Разделы">
-    <a href="#map" data-icon="map" aria-current="page" title="Карта"><span>Карта</span></a>
-    <a href="#learned" data-icon="book" title="Изученные карточки"><span>Карточки</span></a>
+    <a href="#map" data-icon="map" aria-current="page" title="Коллекция"><span>Коллекция</span></a>
     <a href="#stats" data-icon="chart" title="Статистика"><span>Статистика</span></a>
     <a href="#anki" data-icon="cloud" title="AnkiWeb" class="live"><span>AnkiWeb</span></a>
     <a href="#about" data-icon="info" title="О разборе"><span>О разборе</span></a>
@@ -24,7 +23,7 @@
 
 <main>
   <header>
-    <h1>Карта иероглифов</h1>
+    <h1>Коллекция</h1>
     <span id="date"></span>
     <button class="circle" id="theme" aria-label="Сменить тему"></button>
     <button class="circle primary live" id="refresh" data-icon="refresh" aria-label="Обновить из AnkiWeb" disabled></button>
@@ -32,7 +31,7 @@
   <div id="notice" role="status" hidden><span></span><a href="#anki">AnkiWeb</a></div>
   <section id="welcome" class="surface">
     <span class="logo" lang="zh">字</span>
-    <h2>Загружаем карту…</h2>
+    <h2>Загружаем коллекцию…</h2>
     <a class="button primary" href="#anki" hidden>Открыть AnkiWeb</a>
   </section>
   <section id="map" hidden>
@@ -85,7 +84,10 @@
       </article>
     </div>
     <div class="tools">
-      <h2>Каталог частей <span id="count" aria-live="polite"></span></h2>
+      <div class="segments" role="group" aria-label="Вид коллекции">
+        <button id="parts-view" aria-pressed="true">Части <span id="count"></span></button>
+        <button id="cards-view" aria-pressed="false">Карточки <span id="learned-count"></span></button>
+      </div>
       <label class="search" data-icon="search">
         <input type="search" id="search" placeholder="Знак, слово или значение" aria-label="Поиск по знаку, слову, пиньиню или значению">
       </label>
@@ -98,19 +100,15 @@
         <span data-icon="down"></span>
       </label>
     </div>
-    <div id="grid"></div>
-    <p id="empty" hidden></p>
-  </section>
-
-  <section id="learned" hidden>
-    <div class="tools">
-      <h2>Изучено <span id="learned-count" aria-live="polite"></span></h2>
-      <label class="search" data-icon="search">
-        <input type="search" id="card-search" placeholder="Слово, пиньинь или перевод" aria-label="Поиск по слову, пиньиню или переводу">
-      </label>
+    <div id="parts">
+      <div id="grid"></div>
+      <p id="empty" hidden></p>
     </div>
-    <div id="card-list"></div>
-    <p id="card-empty" hidden></p>
+    <div id="learned" hidden>
+      <button id="clear-part" hidden></button>
+      <div id="card-list"></div>
+      <p id="card-empty" hidden></p>
+    </div>
   </section>
 
   <section id="stats" hidden>
@@ -126,7 +124,7 @@
     <h2>Ответы по дням</h2>
     <article class="surface">
       <div id="graph"></div>
-      <small>Последние 14 дней, в которые вы повторяли карточки. Даты указаны по местному времени.</small>
+      <small>Последние 14 календарных дней, включая сегодня. Даты указаны по местному времени.</small>
     </article>
     <h2>Разбор коллекции</h2>
     <dl class="surface" id="fields"></dl>
@@ -165,7 +163,21 @@
     <h2 id="detail-title">Начертание</h2>
     <button class="circle" data-icon="close" aria-label="Закрыть" autofocus></button>
   </div>
+  <section id="card-tree" hidden aria-label="Состав карточки">
+    <div id="map-window">
+      <div id="map-size"><div id="branches"></div></div>
+    </div>
+    <div id="map-tools">
+      <button id="toggle-tree">Раскрыть всё</button>
+      <button id="shrink" aria-label="Уменьшить">−</button>
+      <button id="fit-tree" title="Вместить карту" aria-label="Вместить карту"></button>
+      <button id="grow" aria-label="Увеличить">+</button>
+    </div>
+  </section>
   <div id="writing">
+    <button id="hide-writing" data-icon="close" aria-label="Скрыть написание" hidden></button>
+    <div id="selected-part" hidden></div>
+    <button class="button" id="related" hidden></button>
     <div class="glyph" id="paper" lang="zh"></div>
     <div id="playback" hidden>
       <button class="circle" id="prev" data-icon="prev" aria-label="Предыдущая черта" title="Предыдущая черта"></button>

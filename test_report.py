@@ -1,9 +1,14 @@
 import unittest, tempfile, sqlite3
 from pathlib import Path
 from anki.collection import Collection
-from report import summarize,load,render,decompose,stroke_data
+from report import summarize,load,render,decompose,stroke_data,children
 
 class ReportTest(unittest.TestCase):
+    def test_ordered_components(self):
+        self.assertEqual(children("林"), ["木", "木"])
+        self.assertEqual(children("好"), ["女", "子"])
+        self.assertEqual(children("一"), [])
+
     def test_studied_cards(self):
         details = dict(Pinyin="shuǐ", Meaning="вода")
         result = summarize([
