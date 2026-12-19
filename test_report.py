@@ -4,6 +4,21 @@ from anki.collection import Collection
 from report import summarize,load,render,decompose,stroke_data
 
 class ReportTest(unittest.TestCase):
+    def test_studied_cards(self):
+        details = dict(Pinyin="shuǐ", Meaning="вода")
+        result = summarize([
+            ("水", 2, 0, 0, None, None, details),
+            ("水", 0, 1, 0, 123, 123, details),
+            ("火", 0, 0, 0, None, None, {}),
+            ("", 1, 0, 0, None, None, {}),
+        ], [])
+        self.assertEqual(result["studied"], 2)
+        self.assertEqual(result["studiedCards"], [
+            dict(word="水", first=123, **details),
+            dict(word="水", first=0, **details),
+        ])
+        self.assertEqual(result["vocab"]["水"], [details])
+
     def test_stroke_data(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'graphics.txt'

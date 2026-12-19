@@ -61,7 +61,6 @@ class ServerTest(unittest.TestCase):
         self.assertTrue(self.wait_idle()["error"])
 
     def test_refresh(self):
-        self.enterContext(patch("app.credentials", return_value=("test@example.org", "test-secret")))
         download = self.enterContext(patch("app.download"))
         release = threading.Event()
 
@@ -78,11 +77,19 @@ class ServerTest(unittest.TestCase):
 
         download.side_effect = fixture
         self.server.core.start("startup")
+        self.assertFalse(self.wait_idle()["error"])
+        self.assertEqual(self.request("/api/sync", {})[0], 202)
+        self.assertTrue(self.wait_idle()["error"])
+        download.assert_not_called()
+        login = {"email": "test@example.org", "password": "test-secret"}
+        self.assertEqual(self.request("/api/sync", login)[0], 202)
         try:
             self.assertEqual(self.request("/api/local", {})[0], 409)
         finally:
             release.set()
         state = self.wait_idle()
+        self.assertTrue(state["signedIn"])
+        self.assertEqual(download.call_args.args[1:], (login["email"], login["password"], None))
         self.assertTrue(state["version"])
         self.assertFalse(state["error"])
         self.assertNotIn("test-secret", str(state))
@@ -94,6 +101,7 @@ class ServerTest(unittest.TestCase):
         download.side_effect = OSError("test-secret")
         self.assertEqual(self.request("/api/sync", {})[0], 202)
         failed = self.wait_idle()
+        self.assertFalse(failed["signedIn"])
         self.assertEqual(download.call_args.args[-1], "session")
         self.assertTrue(failed["error"])
         self.assertNotIn("test-secret", str(failed))

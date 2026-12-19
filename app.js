@@ -38,6 +38,30 @@ function icon(name) {
 }
 document.querySelectorAll('[data-icon]').forEach(el => el.prepend(icon(el.dataset.icon)));
 
+for (const button of document.querySelectorAll('.help[popovertarget]')) {
+  const note = button.popoverTargetElement;
+  function positionNote() {
+    const rect = button.getBoundingClientRect();
+    const {clientWidth, clientHeight} = document.documentElement;
+    const {width, height} = note.getBoundingClientRect();
+    const left = rect.left + (rect.width - width) / 2;
+    const below = rect.bottom + 6;
+    const top = below + height <= clientHeight - 12 ? below : rect.top - height - 6;
+    note.style.left = Math.max(12, Math.min(left, clientWidth - width - 12)) + 'px';
+    note.style.top = Math.max(12, top) + 'px';
+  }
+  note.addEventListener('toggle', event => {
+    if (event.newState === 'open') {
+      positionNote();
+      window.addEventListener('resize', positionNote);
+      window.addEventListener('scroll', positionNote);
+    } else {
+      window.removeEventListener('resize', positionNote);
+      window.removeEventListener('scroll', positionNote);
+    }
+  });
+}
+
 function node(tag, text) {
   const el = document.createElement(tag);
   el.textContent = text;
@@ -77,16 +101,17 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && tablet.matches) sidebar(false);
 });
 
-const titles = {map: 'Карта иероглифов', stats: 'Статистика', anki: 'AnkiWeb', about: 'О разборе'};
+const titles = {map: 'Карта иероглифов', learned: 'Изученные карточки', stats: 'Статистика', anki: 'AnkiWeb', about: 'О разборе'};
 let page = 'map', data, version = '', direct = false;
 const positions = {};
 const dialog = one('dialog');
 history.scrollRestoration = 'manual';
 function displayPage() {
-  const needsData = !data && (page === 'map' || page === 'stats');
+  const needsData = !data && ['map', 'learned', 'stats'].includes(page);
   $('welcome').hidden = !needsData;
   for (const id of Object.keys(titles)) $(id).hidden = needsData || id !== page;
   one('h1').textContent = titles[page];
+  if (page === 'stats') scrollCalendar();
   one('#notice a').hidden = page === 'anki';
   document.querySelectorAll('nav a').forEach(a => {
     if (a.hash === '#' + page) a.setAttribute('aria-current', 'page');
@@ -125,6 +150,7 @@ function rows(list, entries) {
   }
 }
 function renderStats() {
+  if (data.stats) renderDashboard();
   $('answers').textContent = number(data.answers);
   $('again').replaceChildren(node('b', number(data.again)), data.answers ?
     ' / ' + Math.round(100 * data.again / data.answers) + ' %' : '');
@@ -148,11 +174,15 @@ function renderStats() {
   }
 }
 function draw() {
+  // A running server may still provide only the word index until restarted.
+  data.studiedCards ??= Object.entries(data.vocab).flatMap(([word, entries]) =>
+    word ? entries.map(entry => ({word, ...entry})) : []);
   $('date').textContent = 'Копия от ' + data.date;
   $('copy').textContent = 'Локальная копия от ' + data.date + ' · Карточек — ' + number(data.cards);
   bar('signs', data.known, data.chars);
   bar('cards', data.studied, data.cards - data.skipped);
   renderStats();
+  showCards();
   $('direct').disabled = !data.direct;
   changeMode(direct);
   displayPage();
@@ -171,12 +201,57 @@ function changeMode(first) {
 $('all').onclick = () => changeMode(false);
 $('direct').onclick = () => changeMode(true);
 
+const englishKeys = "`qwertyuiop[]asdfghjkl;'zxcvbnm,.";
+const russianKeys = 'ёйцукенгшщзхъфывапролджэячсмитьбю';
+function plainPinyin(text) {
+  return text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[\s'’1-5]/g, '').replaceAll('v', 'u');
+}
+function searchMatcher(query) {
+  const q = query.trim().toLowerCase();
+  const ru = [...q].map(c => russianKeys[englishKeys.indexOf(c)] ?? c).join('');
+  const py = plainPinyin(q);
+  return (word, reading = '', meaning = '') => {
+    const translation = meaning.toLowerCase();
+    return !q || word.includes(q) || translation.includes(q) || translation.includes(ru) ||
+      (py && plainPinyin(reading).includes(py));
+  };
+}
+function matchingCards(query) {
+  const matches = searchMatcher(query);
+  return data.studiedCards.filter(c => matches(c.word, c.Pinyin, c.Meaning));
+}
+function showCards() {
+  const q = $('card-search').value.trim();
+  const cards = matchingCards(q);
+  const list = document.createDocumentFragment();
+  for (const card of cards) {
+    const row = node('article', '');
+    row.className = 'surface';
+    const word = node('div', card.word);
+    word.lang = 'zh';
+    row.append(word);
+    if (card.Pinyin) {
+      const reading = node('div', card.Pinyin);
+      reading.className = 'reading';
+      row.append(reading);
+    }
+    if (card.Meaning) row.append(node('div', card.Meaning));
+    list.append(row);
+  }
+  $('card-list').replaceChildren(list);
+  $('learned-count').textContent = number(cards.length);
+  $('card-empty').hidden = !!cards.length;
+  $('card-empty').textContent = q ? 'Совпадений нет. Попробуйте другой запрос.' : 'Пока нет изученных карточек с иероглифами.';
+}
+$('card-search').oninput = showCards;
+
 function show() {
-  const q = $('search').value.trim().toLowerCase();
+  const q = $('search').value.trim();
+  const matches = searchMatcher(q);
+  const words = new Set(q ? matchingCards(q).map(c => c.word) : []);
   const key = [a => lengthOf(a.seen), a => a.first, a => a.again][$('order').selectedIndex];
   const items = (direct ? data.direct : data).items.filter(a =>
-    !q || a.x.includes(q) || a.meaning.toLowerCase().includes(q) ||
-    a.py.toLowerCase().includes(q) || a.words.some(w => w.includes(q))
+    matches(a.x, a.py, a.meaning) || a.words.some(w => words.has(w))
   ).sort((a, b) => key(b) - key(a) || a.x.localeCompare(b.x, 'zh'));
   const grid = document.createDocumentFragment();
   for (const a of items) {
@@ -357,7 +432,7 @@ dialog.onclick = e => {
   if (e.target === dialog && !dialog.matches(':hover')) dialog.close();
 };
 
-let timer, request = 0;
+let timer, request = 0, signedIn = false;
 function status(phase, error = '') {
   const busy = phase !== 'idle';
   const offline = phase === 'offline';
@@ -410,6 +485,8 @@ async function update(action, values = {}) {
       version = state.version;
       if (dialog.open) dialog.close();
     }
+    signedIn = state.signedIn;
+    $('sync').hidden = !signedIn;
     status(state.phase, state.error);
     if (state.phase !== 'idle') delay = 500;
   } catch {
@@ -423,7 +500,11 @@ if (snapshot) {
   data = JSON.parse(snapshot.textContent);
   draw();
 } else {
-  $('refresh').onclick = $('sync').onclick = () => update('sync');
+  $('refresh').onclick = $('sync').onclick = () => {
+    if (signedIn) return update('sync');
+    location.hash = 'anki';
+    requestAnimationFrame(() => $('login').elements.email.focus());
+  };
   $('local').onclick = () => update('local');
   $('login').onsubmit = e => {
     e.preventDefault();
@@ -432,4 +513,218 @@ if (snapshot) {
     update('sync', values);
   };
   update();
+}
+
+function scrollCalendar() {
+  const calendar = one('.calendar-scroll');
+  if (calendar && calendar.clientWidth && !calendar.dataset.positioned) {
+    calendar.scrollLeft = calendar.scrollWidth;
+    calendar.dataset.positioned = 'true';
+  }
+}
+
+function renderDashboard() {
+  const s = data.stats, f = s.forecast;
+  const tabs = $('stat-tabs'), board = $('dashboard');
+  const tab = Number(tabs.dataset.index || 0);
+  tabs.hidden = false;
+  [...tabs.children].forEach((button, i) => {
+    button.setAttribute('aria-pressed', i === tab);
+    button.onclick = () => {
+      tabs.dataset.index = i;
+      renderDashboard();
+    };
+  });
+  $('stat-base').hidden = tab !== 0;
+  board.replaceChildren();
+  const sum = values => values.reduce((a, b) => a + b, 0);
+  const pct = (n, total) => total ? number(Math.round(1000 * n / total) / 10) + ' %' : '—';
+  const ratio = ([n, total] = [0, 0]) => total ? pct(n, total) + ' · ' + number(n) + '/' + number(total) : '—';
+  const duration = ms => {
+    if (ms < 60000) return number(Math.round(ms / 100) / 10) + ' с';
+    const m = Math.round(ms / 60000);
+    return (m >= 60 ? Math.floor(m / 60) + ' ч ' : '') + m % 60 + ' мин';
+  };
+  const shift = (date, n) => new Date(Date.parse(date) + n * 86400000).toISOString().slice(0, 10);
+  const recent = (key, n, offset = 0) => sum(Array.from({length:n}, (_, i) =>
+    s.days[shift(s.today, -i - offset)]?.[key] || 0));
+  const caption = text => board.append(node('p', text));
+  function metrics(entries) {
+    const grid = node('div', '');
+    grid.className = 'stat-metrics';
+    for (const [title, value, note] of entries) {
+      const box = node('article', '');
+      box.className = 'surface';
+      box.append(node('h2', title), node('strong', value), node('small', note));
+      grid.append(box);
+    }
+    board.append(grid);
+  }
+  function panel(title, wide = false) {
+    const box = node('article', '');
+    box.className = 'surface' + (wide ? ' wide' : '');
+    box.append(node('h2', title));
+    board.append(box);
+    return box;
+  }
+  function list(title, pairs, note = '') {
+    const box = panel(title);
+    const dl = node('dl', '');
+    rows(dl, pairs);
+    box.append(pairs.length ? dl : node('p', 'Пока нет данных.'));
+    if (note) box.append(node('small', note));
+  }
+  function bars(title, labels, values, note = '') {
+    const box = panel(title);
+    const total = sum(values);
+    labels.forEach((name, i) => {
+      const line = node('div', '');
+      line.className = 'stat-bar';
+      const meter = node('progress', '');
+      meter.max = total || 1;
+      meter.value = values[i];
+      meter.setAttribute('aria-label', name);
+      line.append(node('span', name), node('b', number(values[i]) + ' · ' + pct(values[i], total)), meter);
+      box.append(line);
+    });
+    if (note) box.append(node('small', note));
+  }
+  function chart(title, series, note) {
+    const box = panel(title, true);
+    const plot = node('div', '');
+    plot.className = 'stat-plot';
+    const max = Math.max(1, ...series.map(pair => pair[1]));
+    for (const [date, count] of series) {
+      const col = node('div', '');
+      const fill = node('i', '');
+      fill.style.height = 100 * count / max + '%';
+      col.append(node('b', number(count)), fill, node('small', date));
+      plot.append(col);
+    }
+    box.append(plot, node('small', note));
+    if (!series.length) plot.replaceWith(node('p', 'Пока нет данных.'));
+  }
+  function growth(key, title) {
+    let total = 0;
+    const series = s.months.map(([month, counts]) => {
+      total += counts[key] || 0;
+      return [month.slice(5) + '.' + month.slice(2,4), total];
+    });
+    chart(title, series.slice(-12), 'Накопительный итог по месяцам с занятиями. Учитываются только известные даты первого ответа.');
+  }
+  if (tab === 0) {
+    const week = recent('new', 7), previous = recent('new', 7, 7);
+    metrics([
+      ['Дней подряд', number(s.streak), 'Рекорд · ' + number(s.record)],
+      ['Дней занятий', number(s.active), 'Из ' + number(s.span) + ' с первого ответа'],
+      ['Время занятий', duration(s.ms), s.active ? duration(s.ms / s.active) + ' за активный день' : 'Нет занятий'],
+      ['Новых за 7 дней', number(week), 'Предыдущие 7 дней · ' + previous]
+    ]);
+    const box = panel('Активность за 365 дней', true);
+    const scroll = node('div', ''), grid = node('div', ''), detail = node('p', '');
+    scroll.className = 'calendar-scroll';
+    grid.className = 'stat-calendar';
+    const start = shift(s.today, -364);
+    const skip = (new Date(start).getUTCDay() + 6) % 7;
+    const peak = Math.max(1, ...Object.values(s.days).map(d => d.answers));
+    const months = node('div', '');
+    months.className = 'calendar-months';
+    let selected;
+    for (let i = 0; i < 365; i++) {
+      const date = shift(start, i), entry = s.days[date], count = entry?.answers || 0;
+      if (date.endsWith('-01') && i < 347) {
+        const month = node('small', new Date(date + 'T12:00').toLocaleString('ru', {month:'short'}));
+        month.style.gridColumn = Math.floor((i + skip) / 7) + 1;
+        months.append(month);
+      }
+      const cell = node('button', '');
+      if (!i) cell.style.gridRowStart = skip + 1;
+      const info = day(date + 'T12:00') + ' · Ответов ' + count + ' · ' + duration(entry?.ms || 0) +
+        ' · Новых карточек ' + (entry?.new || 0) + ' · Знаков ' + (entry?.signs || 0);
+      label(cell, info);
+      if (count) cell.style.background = 'color-mix(in srgb, var(--blue) ' +
+        (22 + Math.sqrt(count / peak) * 78) + '%, var(--track))';
+      cell.tabIndex = -1;
+      cell.onclick = () => {
+        if (selected) {
+          selected.tabIndex = -1;
+          selected.removeAttribute('aria-current');
+        }
+        selected = cell;
+        cell.tabIndex = 0;
+        cell.setAttribute('aria-current', 'date');
+        detail.textContent = info;
+      };
+      cell.onkeydown = e => {
+        const delta = {ArrowUp:-1, ArrowDown:1, ArrowLeft:-7, ArrowRight:7}[e.key];
+        if (!delta) return;
+        e.preventDefault();
+        const next = grid.children[i + delta];
+        if (next) { next.click(); next.focus(); }
+      };
+      grid.append(cell);
+    }
+    grid.lastChild.click();
+    detail.setAttribute('aria-live', 'polite');
+    scroll.append(months, grid);
+    box.append(scroll, detail, node('small', 'Каждый столбец — неделя с понедельника. Чем насыщеннее цвет, тем больше ответов. Выберите день для подробностей.'));
+    scrollCalendar();
+    growth('words', 'Рост словарного запаса');
+    caption('За 30 дней вы встретили новых знаков — ' + recent('signs', 30) +
+      ', компонентов — ' + recent('parts', 30) + '. ' + (s.ms ? 'На 5 % самых затратных по времени карточек (с округлением вверх) пришлось ' + pct(s.top, s.ms) + ' времени занятий.' : ''));
+  } else if (tab === 1) {
+    const r = s.rates;
+    metrics([['За 7 дней','7'], ['За 30 дней','30'], ['За 90 дней','90'], ['За всё время','all']].map(([name,key]) => {
+      const [ok, n] = r[key] || [0,0];
+      return [name, pct(ok, n), 'Успешно · ' + number(ok) + ' из ' + number(n)];
+    }));
+    caption('Успехом считается любой ответ, кроме «Снова», на плановом повторении. Этапы обучения и переучивания исключены. Среднее время любого ответа — ' +
+      (data.answers ? duration(s.ms / data.answers) : '—') + '.');
+    bars('Все ответы', ['Снова','Трудно','Хорошо','Легко'], s.grades);
+    bars('Состояние карточек', ['Новые','В обучении','Молодые','Зрелые','Отложены или отключены'], f.states);
+    list('Успешность по времени суток', ['00–06','06–12','12–18','18–24'].map((v,i) => [v + ' ч', ratio(r['h'+i])])
+      .concat([['Интервал до 21 дня',ratio(r.young)],['От 21 дня',ratio(r.mature)]]), 'Местное время. Группы по интервалу до ответа.');
+    bars('Интервалы повторения', ['До 7 дней','7–20 дней','21–59 дней','60–179 дней','От 180 дней'], f.intervals);
+    list('Чаще всего «Снова» · топ-20', s.hard.map(([word,n,total]) => [word, number(n) + ' из ' + number(total)]));
+    list('Больше всего времени · топ-20', s.slow.map(([word,ms]) => [word,duration(ms)]), 'Оба списка учитывают отдельные карточки с иероглифами.');
+  } else if (tab === 2) {
+    const words = Object.keys(data.vocab);
+    metrics([
+      ['Знаков', number(data.known), '+' + recent('signs',30) + ' за 30 дней'],
+      ['Слов', number(words.length), '+' + recent('words',30) + ' за 30 дней'],
+      ['Компонентов', number(data.items.length), '+' + recent('parts',30) + ' за 30 дней'],
+      ['Слов на знак', data.known ? number(Math.round(10 * sum(words.map(w => new Set(w).size)) / data.known) / 10) : '—', 'Без повторов внутри слова']
+    ]);
+    growth('signs','Встреченные иероглифы');
+    growth('parts','Открытые компоненты');
+    const common = [...data.items].sort((a,b) => lengthOf(b.seen) - lengthOf(a.seen));
+    list('Начертание и состав', [
+      ['Среднее число черт', s.strokeCount ? number(Math.round(10*s.strokeSum/s.strokeCount)/10) : '—'],
+      ['Знаков со схемами',number(s.strokeCount)],
+      ['Максимум черт', s.longest?.join(' · ') || '—'],
+      ['Самая частая часть', common.length ? common[0].x + ' · ' + lengthOf(common[0].seen) + ' зн.' : '—']
+    ]);
+    list('«Снова» по числу черт', ['1–5','6–10','11–15','16 и более'].map((v,i) => [v,ratio(s.complexity[i])]), 'Только карточки с одним знаком и известной схемой.');
+    list('Компоненты с частыми «Снова»', common.filter(x => x.n >= 10 && x.again)
+      .sort((a,b) => b.again/b.n - a.again/a.n).slice(0,10).map(x => [x.x,ratio([x.again,x.n])]),
+      'От 10 ответов. Ошибка относится ко всей карточке. Один ответ может попадать в несколько групп.');
+    list('Части в ещё не изученных знаках', s.useful, 'Число разных незнакомых знаков коллекции, содержащих эту часть. Включены вложенные части.');
+    list('Похожие знаки', s.similar.map(group => [group.map(v => v[0]).join(' '),group.map(([c,n,t]) => c + ' ' + n + '/' + t).join(' · ')]),
+      'Подборка похожих форм. Показаны «Снова» и все ответы по карточкам со знаком. Журнал не показывает, какие знаки вы перепутали.');
+  } else {
+    const due = f.due;
+    metrics([
+      ['Просрочено', number(f.late), 'До начала учебного дня'],
+      ['Сегодня', number(due[0]), 'Без просроченных'],
+      ['Завтра', number(due[1]), data.answers ? 'Около ' + duration(due[1] * s.ms / data.answers) : 'Нет оценки времени'],
+      ['Следующие 7 дней', number(sum(due.slice(1,8))), 'За 30 дней · ' + number(sum(due.slice(1)))]
+    ]);
+    caption('Учебный день Anki — ' + day(f.start+'T12:00') + '. Показаны уже назначенные карточки без дневных лимитов, новых заданий и будущих переносов. Время рассчитано по одному среднему ответу на карточку.');
+    chart('Расписание на 30 дней', due.slice(1).map((n,i) => [day(shift(f.start,i+1)+'T12:00').slice(0,5), n]), 'От завтрашнего дня. Высота столбца показывает число назначенных карточек.');
+    const eta = (left, pace) => !left ? 'Достигнуто' : pace ? '≈ ' + day(shift(s.today, Math.ceil(30 * left / pace)) + 'T12:00') : 'Недостаточно данных';
+    list('Новые карточки', [['Осталось',number(f.new.left)],['Начато за 30 дней',number(f.new.pace)],['Все начаты',eta(f.new.left,f.new.pace)]],
+      'По всей коллекции при сохранении темпа за 30 календарных дней.');
+    list('Цели по знакам', [1000,2000,3000].map(n => [number(n),n > data.chars ? 'Вне коллекции' : eta(Math.max(0,n-data.known),f.signs.pace)])
+      .concat([['Все ' + number(data.chars),eta(f.signs.left,f.signs.pace)]]), 'Темп за 30 дней · ' + f.signs.pace + '. Считается первая встреча со знаком.');
+  }
 }

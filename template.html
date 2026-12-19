@@ -14,6 +14,7 @@
   </div>
   <nav aria-label="Разделы">
     <a href="#map" data-icon="map" aria-current="page" title="Карта"><span>Карта</span></a>
+    <a href="#learned" data-icon="book" title="Изученные карточки"><span>Карточки</span></a>
     <a href="#stats" data-icon="chart" title="Статистика"><span>Статистика</span></a>
     <a href="#anki" data-icon="cloud" title="AnkiWeb" class="live"><span>AnkiWeb</span></a>
     <a href="#about" data-icon="info" title="О разборе"><span>О разборе</span></a>
@@ -38,7 +39,10 @@
     <div class="overview">
       <article class="surface progress">
         <div>
-          <h2 data-icon="layers">Открыто частей</h2>
+          <div class="metric-row">
+            <h2 data-icon="layers">Открыто частей</h2>
+            <button class="help" data-icon="info" popovertarget="opened-note" aria-label="Как открываются части"></button>
+          </div>
           <div class="value" id="opened"></div>
         </div>
         <div class="ring">
@@ -48,20 +52,35 @@
           </svg>
           <b id="percent"></b>
         </div>
-        <div class="segments" role="group" aria-label="Уровень разбора">
-          <button aria-pressed="true" id="all">Все уровни</button>
-          <button aria-pressed="false" id="direct">Первый уровень</button>
+        <p class="metric-note" id="opened-note" popover>После первого ответа открываются части иероглифов на карточке. Круг показывает долю открытых частей во всей коллекции.</p>
+        <div class="metric-row levels">
+          <div class="segments" role="group" aria-label="Уровень разбора">
+            <button aria-pressed="true" id="all">Все уровни</button>
+            <button aria-pressed="false" id="direct">Первый уровень</button>
+          </div>
+          <button class="help" data-icon="info" popovertarget="levels-note" aria-label="Чем отличаются уровни разбора"></button>
         </div>
+        <p class="metric-note" id="levels-note" popover>Первый уровень учитывает только ближайшие части знака, а все уровни — ещё и вложенные.</p>
       </article>
       <article class="surface coverage">
         <h2 data-icon="book">Прогресс коллекции</h2>
         <div>
-          <label for="signs">Встречено знаков <span id="signs-count"></span></label>
+          <div class="metric-row">
+            <label for="signs">Встречено знаков</label>
+            <button class="help" data-icon="info" popovertarget="signs-note" aria-label="Как считаются знаки"></button>
+            <span id="signs-count"></span>
+          </div>
           <progress id="signs"></progress>
+          <p class="metric-note" id="signs-note" popover>Каждый иероглиф из начатых карточек учитывается один раз, даже если он встречается в нескольких словах.</p>
         </div>
         <div>
-          <label for="cards">Начато карточек <span id="cards-count"></span></label>
+          <div class="metric-row">
+            <label for="cards">Начато карточек</label>
+            <button class="help" data-icon="info" popovertarget="cards-note" aria-label="Как считаются карточки"></button>
+            <span id="cards-count"></span>
+          </div>
           <progress id="cards"></progress>
+          <p class="metric-note" id="cards-note" popover>Карточка считается начатой после первого ответа. В подсчёт входят только карточки с иероглифами.</p>
         </div>
       </article>
     </div>
@@ -83,7 +102,23 @@
     <p id="empty" hidden></p>
   </section>
 
+  <section id="learned" hidden>
+    <div class="tools">
+      <h2>Изучено <span id="learned-count" aria-live="polite"></span></h2>
+      <label class="search" data-icon="search">
+        <input type="search" id="card-search" placeholder="Слово, пиньинь или перевод" aria-label="Поиск по слову, пиньиню или переводу">
+      </label>
+    </div>
+    <div id="card-list"></div>
+    <p id="card-empty" hidden></p>
+  </section>
+
   <section id="stats" hidden>
+    <div id="stat-tabs" role="group" aria-label="Раздел статистики" hidden>
+      <button>Обзор</button><button>Память</button><button>Китайский</button><button>Прогноз</button>
+    </div>
+    <div id="dashboard"></div>
+    <div id="stat-base">
     <div class="overview">
       <article class="surface"><h2 data-icon="chart">Всего ответов</h2><div class="value" id="answers"></div></article>
       <article class="surface"><h2 data-icon="repeat">Ответы «Снова»</h2><div class="value" id="again"></div></article>
@@ -95,6 +130,7 @@
     </article>
     <h2>Разбор коллекции</h2>
     <dl class="surface" id="fields"></dl>
+    </div>
   </section>
 
   <section id="anki" class="compact" hidden>
@@ -105,11 +141,11 @@
       <button class="button primary" id="sync" data-icon="refresh">Обновить из AnkiWeb</button>
       <button class="button" id="local" data-icon="folder">Перечитать локальную копию</button>
     </article>
-    <h2>Войти вручную</h2>
+    <h2>Вход в AnkiWeb</h2>
     <form class="surface" id="login" method="post">
       <label>Почта AnkiWeb<input required name="email" type="email" autocomplete="username"></label>
       <label>Пароль<input required name="password" type="password" autocomplete="current-password"></label>
-      <small>Ядро сохраняет сеанс до остановки. Для автоматического входа при запуске заполните settings.yaml.</small>
+      <small>Сеанс действует до остановки ядра. Приложение не сохраняет пароль на диске.</small>
       <button class="button primary" type="submit" data-icon="download">Войти и загрузить</button>
     </form>
   </section>

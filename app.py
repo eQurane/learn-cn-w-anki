@@ -10,7 +10,6 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-import yaml
 from anki.collection import Collection
 
 import report
@@ -18,15 +17,6 @@ import report
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "private"
 DB = DATA / "collection.anki2"
-
-
-def credentials(path=ROOT / "settings.yaml"):
-    values = yaml.safe_load(path.read_text(encoding="utf-8-sig"))
-    if not isinstance(values, dict) or not all(
-        isinstance(values.get(key), str) for key in ("email", "password")
-    ):
-        raise ValueError("Invalid settings")
-    return values["email"].strip(), values["password"]
 
 
 def download(path, user, password, auth):
@@ -61,7 +51,8 @@ class Core:
 
     def state(self):
         with self.lock:
-            return dict(phase=self.phase, error=self.error, version=self.version)
+            return dict(phase=self.phase, error=self.error, version=self.version,
+                        signedIn=self.auth is not None)
 
     def start(self, action, user="", password=""):
         with self.lock:
@@ -94,25 +85,13 @@ class Core:
                         error = "Не удалось прочитать локальную коллекцию. Обновите её из AnkiWeb."
                 elif action == "local":
                     error = "Локальной копии пока нет."
-                if action == "local":
-                    return
+                return
 
             auth = None if user else self.auth
             if not user and auth is None:
-                try:
-                    user, password = credentials()
-                except FileNotFoundError:
-                    user, password = "", ""
-                except (OSError, ValueError, yaml.YAMLError):
-                    error = "Проверьте settings.yaml или войдите вручную."
-                    return
-                if not user or not password:
-                    if action != "startup" or user or password:
-                        error = "Укажите почту и пароль AnkiWeb."
-                    return
+                error = "Укажите почту и пароль AnkiWeb."
+                return
 
-            with self.lock:
-                self.phase = "sync"
             print("Загрузка из AnkiWeb…", flush=True)
             with tempfile.TemporaryDirectory(dir=self.db.parent, ignore_cleanup_errors=True) as tmp:
                 path = Path(tmp) / "collection.anki2"
@@ -218,7 +197,7 @@ def running(port):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--offline", action="store_true", help="Без загрузки при запуске")
+    parser.add_argument("--offline", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
     if not 0 <= args.port <= 65535:
@@ -238,7 +217,7 @@ def main():
         url = "http://%s:%s/" % server.server_address
         print(f"Карта иероглифов — {url}\nДля остановки нажмите Ctrl+C.", flush=True)
         server.core = Core()
-        server.core.start("local" if args.offline else "startup")
+        server.core.start("startup")
         if not args.no_browser:
             webbrowser.open(url)
         try:

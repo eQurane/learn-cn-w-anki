@@ -45,7 +45,7 @@ def decompose(ch, nested=True):
     walk(ch)
     return found or {ch}, missing
 
-def load(path, daily=None):
+def load(path, daily=None, card_ids=None):
     db = sqlite3.connect(path.as_uri()+"?mode=ro",uri=True)
     try:
         if daily is not None:
@@ -80,6 +80,8 @@ def load(path, daily=None):
             mid,vals,details=notes[nid]
             word=vals[selected[mid]] if mid in selected else ""
             rows.append((word,reps,n,again,first,last,details))
+            if card_ids is not None:
+                card_ids.append(cid)
         return rows, [fields[m][i] for m,i in selected.items()]
     finally:
         db.close()
@@ -112,12 +114,17 @@ def summarize(rows, fields, nested=True):
             again=sum(r[3] for r in history),first=min((r[4] for r in history if r[4]),default=0),
             last=max((r[5] for r in history if r[5]),default=0)))
     vocab=defaultdict(list)
-    for row in rows:
-        if len(row)>6 and (row[1] or row[2]) and row[6] not in vocab[row[0]]:
-            vocab[row[0]].append(row[6])
+    studied_cards=[]
+    for word,reps,n,again,first,last,*extra in rows:
+        if not word or not (reps or n): continue
+        details=extra[0] if extra else {}
+        if details not in vocab[word]:
+            vocab[word].append(details)
+        studied_cards.append(dict(word=word,first=first or 0,**details))
+    studied_cards.sort(key=lambda card: card["first"],reverse=True)
     return dict(items=items,total=len(index),chars=len(chars),known=len(learned),cards=len(rows),
         vocab=vocab,answers=sum(r[2] for r in rows),again=sum(r[3] for r in rows),
-        studied=sum(bool(w and (r or n)) for w,r,n,*_ in rows),skipped=sum(not r[0] for r in rows),
+        studied=len(studied_cards),studiedCards=studied_cards,skipped=sum(not r[0] for r in rows),
         fields=fields,missing=len(missing),date=datetime.datetime.now().strftime("%d.%m.%Y  %H:%M"))
 
 def render(data,path):
@@ -156,13 +163,20 @@ def stroke_data(items, path=root/"graphics.txt"):
 
 def build(path):
     daily = {}
-    rows,fields = load(path, daily)
+    from study_stats import analyze
+    card_ids = []
+    rows,fields = load(path, daily, card_ids)
     data = summarize(rows,fields)
     data["daily"] = daily
     data["date"] = datetime.datetime.fromtimestamp(path.stat().st_mtime).strftime("%d.%m.%Y  %H:%M")
     direct = summarize(rows,fields,False)
     data["direct"] = dict(items=direct["items"],total=direct["total"])
     data["graphics"] = stroke_data(data["items"] + direct["items"])
+    db = sqlite3.connect(path.as_uri()+"?mode=ro",uri=True)
+    try:
+        data["stats"] = analyze(db, dict(zip(card_ids, rows)), data, decompose)
+    finally:
+        db.close()
     return data
 
 if __name__=="__main__":
